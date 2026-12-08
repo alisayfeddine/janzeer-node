@@ -1,18 +1,16 @@
 # Janzeer node sensors for Home Assistant
-# Package of RESTful sensors, no custom component required.
-# Endpoints (from the node API): /api/v1/info/sync, /api/v1/info/version, /api/v1/info/update
 #
-# Usage:
-#   1. Copy this file to <config>/packages/janzeer.yaml
-#   2. Set janzeer_host to your node (default http://localhost:7019)
-#   3. Restart Home Assistant
-
-input_text: {}
+# A single package: REST sensors, a template binary sensor for node health, and example
+# automations. No custom component required.
+#
+# The node address lives in ONE place: add to secrets.yaml
+#   janzeer_host: "http://localhost:7019"
+# then this package references !secret janzeer_host only.
 
 sensor:
   - platform: rest
     name: Janzeer node sync status
-    resource: "http://localhost:7019/api/v1/info/sync"
+    resource: "!secret janzeer_host/api/v1/info/sync"
     value_template: "{{ value_json.payload.syncStatus }}"
     json_attributes_path: "$.payload"
     json_attributes:
@@ -23,24 +21,77 @@ sensor:
 
   - platform: rest
     name: Janzeer node version
-    resource: "http://localhost:7019/api/v1/info/version"
+    resource: "!secret janzeer_host/api/v1/info/version"
     value_template: "{{ value_json.payload.version }}"
     scan_interval: 3600
 
   - platform: rest
     name: Janzeer node update available
-    resource: "http://localhost:7019/api/v1/info/update"
+    resource: "!secret janzeer_host/api/v1/info/update"
     value_template: "{{ value_json.payload.updateAvailable | default(false) }}"
     json_attributes_path: "$.payload"
     json_attributes:
       - latestVersion
     scan_interval: 3600
 
+  # Separate numeric sensor so an automation can react to tip changes.
   - platform: template
     sensors:
-      janzeer_node_healthy:
-        friendly_name: "Janzeer node healthy"
-        value_template: >-
+      janzeer_tip_height:
+        friendly_name: "Janzeer tip height"
+        value_template: "{{ state_attr('sensor.janzeer_node_sync_status', 'tipHeight') | int(0) }}"
+
+input_datetime:
+  janzeer_last_tip_change:
+    name: Janzeer last tip change
+    has_date: true
+    has_time: true
+
+template:
+  - binary_sensor:
+      - name: "Janzeer node healthy"
+        unique_id: janzeer_node_healthy
+        state: >-
           {{ is_state("sensor.janzeer_node_sync_status", "SYNCHRONIZED")
-             and (state_attr("sensor.janzeer_node_sync_status", "tipHeight") | int(0))
-                 >= (state_attr("sensor.janzeer_node_sync_status", "targetHeight") | int(0)) - 2 }}
+             and (state_attr("sensor.janzeer_node_sync_status", "peers") | int(0)) > 0
+             and (as_timestamp(now()) - as_timestamp(states("input_datetime.janzeer_last_tip_change"))) < 180 }}
+
+automation:
+  - alias: "Janzeer: record tip changes"
+    trigger:
+      - platform: state
+        entity_id: sensor.janzeer_tip_height
+    action:
+      - service: input_datetime.set_datetime
+        target:
+          entity_id: input_datetime.janzeer_last_tip_change
+        data:
+          timestamp: "{{ now().timestamp() }}"
+
+  - alias: "Janzeer: notify when node unhealthy for 5 minutes"
+    trigger:
+      - platform: state
+        entity_id: binary_sensor.janzeer_node_healthy
+        to: "off"
+        for: "00:05:00"
+    action:
+      - service: notify.notify
+        data:
+          title: "Janzeer node unhealthy"
+          message: >-
+            The Janzeer node has been unhealthy for 5 minutes
+            (sync={{ states("sensor.janzeer_node_sync_status") }},
+            peers={{ state_attr("sensor.janzeer_node_sync_status", "peers") }}).
+
+  - alias: "Janzeer: notify when an update is available"
+    trigger:
+      - platform: state
+        entity_id: sensor.janzeer_node_update_available
+        to: "true"
+    action:
+      - service: notify.notify
+        data:
+          title: "Janzeer update available"
+          message: >-
+            A node update is available
+            (latest {{ state_attr("sensor.janzeer_node_update_available", "latestVersion") }}).
