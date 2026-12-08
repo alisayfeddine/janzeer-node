@@ -50,6 +50,6 @@ Both use the `notify.notify` service; point them at your own notification target
   a public node, for example `https://explorer.janzeer.org`.
 - The `update` endpoint reports `updateAvailable` and `latestVersion`; until the node
   answers for the first time the entities are `unavailable`, not wrong.
-- Verified by loading this package in a current Home Assistant against the public
-  mainnet node `https://explorer.janzeer.org`; the entities and their live values are
-  shown in the screenshot attached to the pull request.
+- `screenshot.png` in this folder shows the entities loaded in a current Home Assistant
+  against the public mainnet node `https://explorer.janzeer.org` (live values at the
+  time of capture).
