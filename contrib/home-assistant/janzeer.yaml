@@ -4,6 +4,9 @@
 #   1. Copy this file to <config>/packages/janzeer.yaml
 #   2. Put the node's REST address in secrets.yaml - the only place it appears:
 #        janzeer_node_url: "http://192.168.1.10:7019"
+#      Point it at your node, or at the public explorer without a node of your own:
+#        janzeer_node_url: "https://explorer.janzeer.org"
+#      The explorer is the fallback while the secret is empty.
 #   3. Make sure configuration.yaml has:
 #        homeassistant:
 #          packages: !include_dir_named packages
@@ -18,7 +21,7 @@
 
 
 rest:
-  - resource_template: "{{ states('sensor.janzeer_node_url') | default('http://localhost:7019', true) }}/api/v1/info/sync"
+  - resource_template: "{{ states('sensor.janzeer_node_url') | default('https://explorer.janzeer.org', true) }}/api/v1/info/sync"
     scan_interval: 15
     timeout: 10
     sensor:
@@ -51,7 +54,7 @@ rest:
         unit_of_measurement: "blocks"
         state_class: measurement
 
-  - resource_template: "{{ states('sensor.janzeer_node_url') | default('http://localhost:7019', true) }}/api/v1/info/version"
+  - resource_template: "{{ states('sensor.janzeer_node_url') | default('https://explorer.janzeer.org', true) }}/api/v1/info/version"
     scan_interval: 300
     timeout: 10
     sensor:
@@ -59,7 +62,7 @@ rest:
         unique_id: janzeer_version
         value_template: "{{ value_json.payload.version }}"
 
-  - resource_template: "{{ states('sensor.janzeer_node_url') | default('http://localhost:7019', true) }}/api/v1/info/update"
+  - resource_template: "{{ states('sensor.janzeer_node_url') | default('https://explorer.janzeer.org', true) }}/api/v1/info/update"
     scan_interval: 900
     timeout: 10
     sensor:
@@ -114,54 +117,13 @@ automation:
             {{ states('sensor.janzeer_version') }}. Run ./update.sh (it verifies the
             signature) and restart, keeping the data directory.
 
-automation:
-  - id: janzeer_node_not_healthy
-    alias: "Janzeer: node unhealthy"
-    description: "Notify when the node has been unhealthy for 5 minutes."
-    mode: single
-    triggers:
-      - trigger: state
-        entity_id: binary_sensor.janzeer_node_healthy
-        to: "off"
-        for: "00:05:00"
-    conditions:
-      - condition: template
-        value_template: >-
-          {{ states('sensor.janzeer_sync_status') not in ['unknown', 'unavailable'] }}
-    actions:
-      - action: notify.notify
-        data:
-          title: "Janzeer node unhealthy"
-          message: >-
-            {{ now().strftime('%H:%M') }}: {{ states('sensor.janzeer_sync_status') }},
-            {{ states('sensor.janzeer_peers') }} peers, tip
-            {{ states('sensor.janzeer_tip_height') }} /
-            {{ states('sensor.janzeer_target_height') }}.
-            A validator that misses its slots is ejected; check the node and its clock.
-
-  - id: janzeer_node_update_available
-    alias: "Janzeer: update available"
-    description: "Notify when the node reports a newer release."
-    mode: single
-    triggers:
-      - trigger: state
-        entity_id: sensor.janzeer_update_available
-        to: "yes"
-    actions:
-      - action: notify.notify
-        data:
-          title: "Janzeer node update available"
-          message: >-
-            Version {{ states('sensor.janzeer_latest_version') }} is out, this node runs
-            {{ states('sensor.janzeer_version') }}. Run ./update.sh (it verifies the
-            signature) and restart, keeping the data directory.
-
 template:
   - sensor:
       - name: "Janzeer node URL"
         unique_id: janzeer_node_url
         icon: mdi:server-network
         state: !secret janzeer_node_url
+        # Fallback below only applies until the secret is filled in.
   - binary_sensor:
       - name: "Janzeer node healthy"
         unique_id: janzeer_node_healthy
@@ -171,4 +133,4 @@ template:
         state: >-
           {{ is_state('sensor.janzeer_sync_status', 'SYNCHRONIZED')
              and (states('sensor.janzeer_peers') | int(0)) > 0
-             and (as_timestamp(now()) - as_timestamp(states.sensor.janzeer_tip_height.last_changed)) < 180 }}
+             and (as_timestamp(now()) - as_timestamp(states('sensor.janzeer_tip_height'), 0)) < 180 }}

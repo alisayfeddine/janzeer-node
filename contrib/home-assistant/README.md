@@ -7,8 +7,9 @@ sync state, tip and target height, peers, version, update notice — plus a
 [template](https://www.home-assistant.io/integrations/template/) integrations,
 so there is no custom component to install and nothing to restart on the node.
 
-Works against the node's own API on your LAN. A watch-only node is enough; no
-registration or coins are needed.
+Works against the node's own API on your LAN, or against the public explorer if
+you have no node of your own. A watch-only node is enough; no registration or
+coins are needed.
 
 ## Install
 
@@ -28,8 +29,34 @@ registration or coins are needed.
 
 4. Check the configuration and restart Home Assistant.
 
+No node yet? Point the secret at the public explorer instead:
+`janzeer_node_url: "https://explorer.janzeer.org"`. The explorer is also the
+built-in fallback while the secret is empty, which is what the sample output
+below was taken against.
+
 The package creates one sensor that holds the address and derives every REST
 resource from it, so moving the node means editing one line in `secrets.yaml`.
+
+## Observed against mainnet
+
+Captured 2026-12-09 from the public explorer; the templates below are mapped to
+these exact keys, so what you get are these values:
+
+```
+$ curl -s https://explorer.janzeer.org/api/v1/info/sync
+{"timestamp":1796826366715,"version":"1.1.0","payload":{"syncStatus":"SYNCHRONIZED","tipHeight":387243,"stagedBlocks":0,"targetHeight":387243,"peers":10}}
+
+$ curl -s https://explorer.janzeer.org/api/v1/info/version
+{"timestamp":1796826367254,"version":"1.1.0","payload":{"version":"0.1.16","apiVersion":"1.1.0","protocolVersion":"3.4.0"}}
+
+$ curl -s https://explorer.janzeer.org/api/v1/info/update
+{"timestamp":1796826367813,"version":"1.1.0","payload":{"currentVersion":"0.1.16","latestVersion":"0.1.16","updateAvailable":false,"url":"https://github.com/janzeerOrg/janzeer-node/releases/tag/v0.1.16","checkedAt":1796818299442,"enabled":true}}
+```
+
+That yields `sensor.janzeer_sync_status` = `SYNCHRONIZED`, tip and target
+`387243`, `sensor.janzeer_peers` = `10`, `sensor.janzeer_version` = `0.1.16`,
+`update_available` = `no`, and `binary_sensor.janzeer_node_healthy` = `on`
+(tip moved inside the 3-minute window).
 
 ## Entities
 
