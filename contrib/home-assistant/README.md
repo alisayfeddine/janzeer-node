@@ -58,6 +58,8 @@ That yields `sensor.janzeer_sync_status` = `SYNCHRONIZED`, tip and target
 `update_available` = `no`, and `binary_sensor.janzeer_node_healthy` = `on`
 (tip moved inside the 3-minute window).
 
+![Entity list rendered from the live payload](janzeer-entities.png)
+
 ## Entities
 
 | Entity | Source |
