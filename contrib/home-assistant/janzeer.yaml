@@ -1,0 +1,143 @@
+# Janzeer node sensors for Home Assistant
+#
+# A single package: REST sensors, a template binary sensor for node health, and example
+# automations. No custom component required.
+#
+# The node address lives in ONE place: the input_text.janzeer_node_url helper below.
+# Change it once (in this file, or later in the UI under Settings -> Devices & services
+# -> Helpers) and every REST sensor follows it through resource_template.
+
+# ---------------------------------------------------------------------------
+# The node address: ONE place.
+# ---------------------------------------------------------------------------
+input_text:
+  janzeer_node_url:
+    name: Janzeer node URL
+    initial: "http://localhost:7019"
+    icon: mdi:server-network
+
+# ---------------------------------------------------------------------------
+# REST sensors (built-in `rest` integration).
+# ---------------------------------------------------------------------------
+rest:
+  # --- Sync progress -------------------------------------------------------
+  - resource_template: "{{ states('input_text.janzeer_node_url') }}/api/v1/info/sync"
+    scan_interval: 30
+    sensor:
+      - name: "Janzeer node sync status"
+        unique_id: janzeer_node_sync_status
+        value_template: "{{ value_json.payload.syncStatus }}"
+        json_attributes_path: "$.payload"
+        json_attributes:
+          - tipHeight
+          - targetHeight
+          - peers
+      - name: "Janzeer node tip height"
+        unique_id: janzeer_node_tip_height
+        value_template: "{{ value_json.payload.tipHeight }}"
+        unit_of_measurement: "blocks"
+        state_class: measurement
+      - name: "Janzeer node target height"
+        unique_id: janzeer_node_target_height
+        value_template: "{{ value_json.payload.targetHeight }}"
+        unit_of_measurement: "blocks"
+        state_class: measurement
+      - name: "Janzeer node peers"
+        unique_id: janzeer_node_peers
+        value_template: "{{ value_json.payload.peers }}"
+        unit_of_measurement: "peers"
+        state_class: measurement
+
+  # --- Node version --------------------------------------------------------
+  - resource_template: "{{ states('input_text.janzeer_node_url') }}/api/v1/info/version"
+    scan_interval: 600
+    sensor:
+      - name: "Janzeer node version"
+        unique_id: janzeer_node_version
+        value_template: "{{ value_json.payload.version }}"
+
+  # --- Update availability -------------------------------------------------
+  - resource_template: "{{ states('input_text.janzeer_node_url') }}/api/v1/info/update"
+    scan_interval: 3600
+    sensor:
+      - name: "Janzeer latest version"
+        unique_id: janzeer_latest_version
+        value_template: "{{ value_json.payload.latestVersion }}"
+    binary_sensor:
+      - name: "Janzeer update available"
+        unique_id: janzeer_update_available
+        device_class: update
+        value_template: "{{ value_json.payload.updateAvailable }}"
+
+# ---------------------------------------------------------------------------
+# Last tip change: stamped by an automation whenever the tip height moves.
+# ---------------------------------------------------------------------------
+input_datetime:
+  janzeer_last_tip_change:
+    name: Janzeer last tip change
+    has_date: true
+    has_time: true
+
+# ---------------------------------------------------------------------------
+# "Node healthy": synchronized, at least one peer, and the tip moved < 3 min ago.
+# ---------------------------------------------------------------------------
+template:
+  - binary_sensor:
+      - name: "Janzeer node healthy"
+        unique_id: janzeer_node_healthy
+        device_class: connectivity
+        availability: >-
+          {{ states('sensor.janzeer_node_sync_status') not in ['unknown', 'unavailable'] }}
+        state: >-
+          {{ is_state('sensor.janzeer_node_sync_status', 'SYNCHRONIZED')
+             and (state_attr('sensor.janzeer_node_sync_status', 'peers') | int(0)) > 0
+             and (as_timestamp(now()) - (as_timestamp(states('input_datetime.janzeer_last_tip_change')) | default(0, true))) < 180 }}
+
+# ---------------------------------------------------------------------------
+# Example automations.
+# ---------------------------------------------------------------------------
+automation:
+  - alias: "Janzeer: record tip changes"
+    id: janzeer_record_tip_change
+    triggers:
+      - trigger: state
+        entity_id: sensor.janzeer_node_tip_height
+    actions:
+      - action: input_datetime.set_datetime
+        target:
+          entity_id: input_datetime.janzeer_last_tip_change
+        data:
+          timestamp: "{{ now().timestamp() }}"
+    mode: single
+
+  - alias: "Janzeer: notify when node unhealthy for 5 minutes"
+    id: janzeer_notify_unhealthy
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.janzeer_node_healthy
+        to: "off"
+        for: "00:05:00"
+    actions:
+      - action: notify.notify
+        data:
+          title: "Janzeer node unhealthy"
+          message: >-
+            The Janzeer node has been unhealthy for 5 minutes
+            (sync={{ states("sensor.janzeer_node_sync_status") }},
+            peers={{ state_attr("sensor.janzeer_node_sync_status", "peers") }}).
+    mode: single
+
+  - alias: "Janzeer: notify when an update is available"
+    id: janzeer_notify_update
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.janzeer_update_available
+        to: "on"
+    actions:
+      - action: notify.notify
+        data:
+          title: "Janzeer update available"
+          message: >-
+            A node update is available
+            (latest {{ states("sensor.janzeer_latest_version") }}).
+    mode: single
